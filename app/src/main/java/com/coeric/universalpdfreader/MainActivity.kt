@@ -571,6 +571,13 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun maxRenderPixels(): Int {
+        val bitmapBudgetBytes = Runtime.getRuntime().maxMemory() / 8L
+        return (bitmapBudgetBytes / 4L)
+            .coerceIn(MIN_RENDER_PIXELS.toLong(), MAX_RENDER_PIXELS.toLong())
+            .toInt()
+    }
+
     private fun showPage(index: Int) {
         val r = renderer ?: return
         if (index !in 0 until r.pageCount) return
@@ -578,24 +585,52 @@ class MainActivity : Activity() {
         try {
             val page = r.openPage(index)
             try {
-                // Render at a capped resolution to reduce memory pressure on low-end phones.
                 val targetWidth = (resources.displayMetrics.widthPixels * 1.5f).toInt().coerceIn(720, 1600)
-                val width = minOf(page.width, targetWidth).coerceAtLeast(1)
-                val height = (page.height.toFloat() / page.width * width).toInt().coerceAtLeast(1)
-                val renderedBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                bitmap = renderedBitmap
-                renderedBitmap.eraseColor(Color.WHITE)
-                page.render(renderedBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                // Drop the previous page before allocating another bitmap to avoid a two-page memory peak.
+                pageImage.setImageDrawable(null)
+                currentBitmap?.recycle()
+                currentBitmap = null
+
+                val primaryBudget = maxRenderPixels()
+                val renderBudgets = listOf(primaryBudget, (primaryBudget / 4).coerceAtLeast(MIN_RENDER_PIXELS))
+                var lastMemoryError: OutOfMemoryError? = null
+                for (pixelBudget in renderBudgets.distinct()) {
+                    val dimensions = PdfRenderDimensions.calculate(
+                        pageWidth = page.width,
+                        pageHeight = page.height,
+                        maxWidth = targetWidth,
+                        maxPixels = pixelBudget
+                    )
+                    try {
+                        val renderedBitmap = Bitmap.createBitmap(
+                            dimensions.width,
+                            dimensions.height,
+                            Bitmap.Config.ARGB_8888
+                        )
+                        bitmap = renderedBitmap
+                        renderedBitmap.eraseColor(Color.WHITE)
+                        page.render(renderedBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        lastMemoryError = null
+                        break
+                    } catch (error: OutOfMemoryError) {
+                        bitmap?.recycle()
+                        bitmap = null
+                        lastMemoryError = error
+                    }
+                }
+                if (bitmap == null) throw lastMemoryError ?: OutOfMemoryError("Unable to allocate PDF page bitmap")
             } finally {
                 page.close()
             }
-            currentBitmap?.recycle()
             currentBitmap = bitmap
             currentPage = index
             pageImage.setImageBitmap(bitmap)
             currentUri?.let { savePage(it, index) }
             applyTransform()
             updateLabel()
+        } catch (error: OutOfMemoryError) {
+            bitmap?.recycle()
+            toast("This PDF page is too large to display. Try closing other apps and reopening the page.")
         } catch (e: Exception) {
             bitmap?.recycle()
             toast("Could not render page: ${e.message ?: "unknown error"}")
@@ -727,6 +762,8 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        private const val MIN_RENDER_PIXELS = 250_000
+        private const val MAX_RENDER_PIXELS = 4_000_000
         private const val REQUEST_OPEN = 1001
         private const val PRIVACY_POLICY_URL = "https://emeka45.github.io/universal-pdf-reader-privacy-policy.html"
         private const val PREFS = "universal_pdf_reader"
