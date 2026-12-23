@@ -2,7 +2,7 @@ package com.coeric.universalpdfreader
 
 import kotlin.math.sqrt
 
-data class PdfRenderDimensions(val width: Int, val height: Int)
+data class PdfRenderSize(val width: Int, val height: Int)
 
 object PdfRenderDimensions {
     fun calculate(
@@ -10,7 +10,7 @@ object PdfRenderDimensions {
         pageHeight: Int,
         maxWidth: Int,
         maxPixels: Int
-    ): PdfRenderDimensions {
+    ): PdfRenderSize {
         require(pageWidth > 0) { "Page width must be positive" }
         require(pageHeight > 0) { "Page height must be positive" }
         require(maxWidth > 0) { "Maximum width must be positive" }
@@ -31,6 +31,6 @@ object PdfRenderDimensions {
                 break
             }
         }
-        return PdfRenderDimensions(width, height)
+        return PdfRenderSize(width, height)
     }
 }
