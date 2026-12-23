@@ -34,6 +34,9 @@ jobs:
       - name: Normalize Kotlin DSL JDK properties reference
         run: sed -i 's/java\.util\.Properties()/Properties()/g' app/build.gradle.kts
 
+      - name: Run PDF rendering unit tests
+        run: gradle testDebugUnitTest --no-daemon
+
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 
